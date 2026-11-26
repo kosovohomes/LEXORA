@@ -1,0 +1,38 @@
+[project]
+name = "lexora-backend"
+version = "0.1.0"
+description = "LEXORA multicountry legal intelligence platform - backend"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["backend"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+    "RUF", # ruff-specific
+]
+ignore = [
+    "B008",  # FastAPI dependency injection uses calls in argument defaults
+    "RUF001", # Arabic legal text legitimately contains ambiguous Unicode lookalikes
+    "RUF002",
+    "RUF003",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+pythonpath = ["backend"]
+addopts = "-ra --strict-markers"
+markers = [
+    "requires_postgres: tests that need a live PostgreSQL database",
+]
+
+[tool.coverage.run]
+source = ["backend/app"]

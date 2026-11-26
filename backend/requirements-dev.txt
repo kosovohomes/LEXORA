@@ -1,0 +1,7 @@
+# Development/CI-only tooling. Not needed to run the API.
+# `pgserver` provides an embedded PostgreSQL for environments where
+# Docker Compose is unavailable (CI containers, sandboxes). On a normal
+# Windows 11 developer machine, use Docker Compose (`docker compose up -d db`).
+pytest-cov>=5.0,<8.0
+ruff>=0.6
+pgserver>=0.1 ; sys_platform != "win32"

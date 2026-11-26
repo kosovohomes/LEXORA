@@ -2,18 +2,17 @@
 
 LEXORA is a proposed legal-data and legal-research platform. This repository is the **initial development scaffold**, not a production-ready legal database or legal-advice system.
 
+## Current status
+
+- FastAPI backend with health, country metadata, and **internal document-ingestion APIs** (Milestone 3.1)
+- PostgreSQL + pgvector development service
+- SQLAlchemy models + Alembic migrations for jurisdictions, sources, legal documents, files, versions, extractions, normalizations, segments, jobs and errors
+- Immutable object storage (local backend), PDF/HTML extraction, Arabic normalization, legal-structure segmentation
+- Environment-variable configuration, legal-data policies, agent operating instructions
+
 ## Initial objective
 
 Build a verified Jordanian legal corpus and a multilingual retrieval/API foundation, while keeping the architecture extensible to other jurisdictions (UAE, Kuwait, and beyond).
-
-## Current scaffold contents
-
-- FastAPI backend with health and country endpoints
-- PostgreSQL + pgvector development service
-- Environment-variable configuration
-- Initial project requirements and architecture documents
-- Agent operating instructions and task breakdown
-- Legal source provenance and validation policy
 
 ## Prerequisites
 
@@ -43,16 +42,90 @@ Build a verified Jordanian legal corpus and a multilingual retrieval/API foundat
    pip install -r backend/requirements.txt
    ```
 
-4. Start the API:
+4. Apply database migrations (from the repo root):
+
+   ```bash
+   alembic -c backend/alembic.ini upgrade head
+   ```
+
+5. Start the API (run from the repo root so `STORAGE_ROOT` resolves):
 
    ```bash
    uvicorn app.main:app --app-dir backend --reload
    ```
 
-5. Open:
+6. Open:
    - API health: http://127.0.0.1:8000/health
    - API docs: http://127.0.0.1:8000/docs
    - Countries: http://127.0.0.1:8000/v1/countries
+   - Ingestion endpoints: `/v1/ingestion/documents` (see `/docs`)
+
+## Document ingestion (Milestone 3.1)
+
+Internal pipeline for registering legal documents and ingesting their original
+files. No connector is enabled; nothing connects to any website; all content
+must be provided by an operator.
+
+1. Register a document (metadata + provenance):
+
+   ```bash
+   curl -X POST http://127.0.0.1:8000/v1/ingestion/documents \
+     -H "Content-Type: application/json" \
+     -d '{"jurisdiction_id": "<uuid>", "source_id": "<uuid>", "document_type": "law", "title_en": "Test (synthetic)"}'
+   ```
+
+   Jurisdiction ids are seeded by migration 0001 (e.g. `JO-NATIONAL`); a
+   matching `sources` row must exist (insert one via SQL for now — source
+   administration arrives with a later milestone).
+
+2. Upload the original file (multipart). The pipeline validates the content
+   (sniffed, not declared), stores it immutably with a SHA-256 checksum,
+   extracts text, creates the Arabic-normalized representation, and segments
+   the legal structure:
+
+   ```bash
+   curl -X POST http://127.0.0.1:8000/v1/ingestion/documents/<doc-id>/files \
+     -F "file=@document.pdf" \
+     -F "source_url=https://example.invalid/document.pdf"
+   ```
+
+3. Retrieve: metadata/status (`GET /v1/ingestion/documents/{id}`), extraction
+   text (`GET /v1/ingestion/extractions/{id}`), normalized text
+   (`GET /v1/ingestion/extractions/{id}/normalizations`), segments
+   (`GET /v1/ingestion/extractions/{id}/segments`), and the exact original file
+   (`GET /v1/ingestion/files/{file_id}`, checksum-verified).
+
+Response discipline: every content-bearing response exposes
+`verification_status` and `pipeline_status`. Automated processing never marks
+content verified, authoritative, or legally in force.
+
+## Storage configuration
+
+- `STORAGE_BACKEND=local` (only backend implemented; S3-compatible later)
+- `STORAGE_ROOT=data/storage` — originals are stored under
+  `documents/<document-id>/<file-id>.<ext>` with sidecar metadata; originals are
+  never overwritten or deleted through the API.
+- `MAX_UPLOAD_SIZE_MB=100`
+
+## Tests and linting
+
+```bash
+# from the repo root
+pytest backend/
+ruff check backend/
+```
+
+Tests require PostgreSQL. With Docker Compose running (`docker compose up -d db`)
+set `DATABASE_URL` accordingly; in Docker-less CI containers
+`backend/requirements-dev.txt` provides `pgserver` (embedded PostgreSQL, Linux/macOS).
+
+On Windows PowerShell:
+
+```powershell
+$env:DATABASE_URL = "postgresql+psycopg://lexora:lexora_dev_only@localhost:5432/lexora"
+pytest backend/
+ruff check backend/
+```
 
 ## Important
 
