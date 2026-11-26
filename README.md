@@ -55,6 +55,7 @@ Build a verified Jordanian legal corpus and a multilingual retrieval/API foundat
    ```
 
 6. Open:
+   - API root: http://127.0.0.1:8000/ (service info)
    - API health: http://127.0.0.1:8000/health
    - API docs: http://127.0.0.1:8000/docs
    - Countries: http://127.0.0.1:8000/v1/countries
