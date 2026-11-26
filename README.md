@@ -107,6 +107,45 @@ content verified, authoritative, or legally in force.
   never overwritten or deleted through the API.
 - `MAX_UPLOAD_SIZE_MB=100`
 
+## Deploying to Vercel (development preview)
+
+The API can be deployed to Vercel's Python runtime. The root `pyproject.toml`
+declares `[tool.vercel] entrypoint = "main:app"`; the root `main.py` wrapper
+places `backend/` on `sys.path` and exposes the FastAPI instance, and
+`[project] dependencies` lists the runtime packages Vercel installs with
+`uv`. The Python version is pinned to 3.12 via `.python-version`.
+
+Required environment variables (set in the Vercel project settings):
+
+| Variable | Value on Vercel | Notes |
+| --- | --- | --- |
+| `DATABASE_URL` | `postgresql+psycopg://<user>:<password>@<host>/<db>?sslmode=require` | Externally hosted PostgreSQL 16 (e.g. Neon, Supabase, Vercel Postgres). The scheme must be `postgresql+psycopg://` (SQLAlchemy 2 + psycopg 3). The default points to `localhost`, which does not exist on Vercel. |
+| `STORAGE_ROOT` | `/tmp/lexora/storage` | Serverless filesystems are read-only except `/tmp`. |
+| `APP_ENV` | `production` | Echoed by `/health`. |
+| `MAX_UPLOAD_SIZE_MB` | `100` (optional) | Upload size cap. |
+
+Database migrations are NOT run during the Vercel build. Apply them once per
+release from a machine that can reach the database:
+
+```bash
+DATABASE_URL="postgresql+psycopg://..." alembic -c backend/alembic.ini upgrade head
+```
+
+Honest limitations of this deployment model:
+
+- `/tmp` is ephemeral and not shared between function instances: uploaded
+  original files and extracted artifacts do NOT survive redeploys or cold
+  starts. The immutable local storage backend is a development-grade
+  implementation; durable deployment requires the planned S3-compatible
+  storage backend.
+- Ingestion runs synchronously inside the request. Large documents can hit
+  the serverless function timeout; background processing (e.g. Celery/Redis)
+  is proposed for Milestone 3.2.
+- `/v1/ingestion` endpoints are internal pipeline APIs. Security hardening
+  delivered on the `feature/milestone-3.1.1-hardening` branch adds fail-closed
+  API-key authentication (`LEXORA_API_KEYS`, admin/operator/reviewer roles);
+  merge it before exposing a public deployment.
+
 ## Tests and linting
 
 ```bash
