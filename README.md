@@ -125,12 +125,19 @@ Required environment variables (set in the Vercel project settings):
 | `APP_ENV` | `production` | Echoed by `/health`. |
 | `MAX_UPLOAD_SIZE_MB` | `100` (optional) | Upload size cap. |
 
+Note: hosted provider integrations (e.g. Vercel's Neon) inject plain
+`postgresql://` URLs. `app.config` automatically upgrades that scheme to
+`postgresql+psycopg://`, so either form works as `DATABASE_URL`.
+
 Database migrations are NOT run during the Vercel build. Apply them once per
 release from a machine that can reach the database:
 
 ```bash
 DATABASE_URL="postgresql+psycopg://..." alembic -c backend/alembic.ini upgrade head
 ```
+
+For Neon, run migrations with the **direct (non-pooling)** connection string;
+the application can use the pooled one.
 
 Honest limitations of this deployment model:
 
