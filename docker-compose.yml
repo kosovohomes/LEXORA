@@ -1,0 +1,21 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: lexora-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lexora
+      POSTGRES_USER: lexora
+      POSTGRES_PASSWORD: lexora_dev_only
+    ports:
+      - "5432:5432"
+    volumes:
+      - lexora_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lexora -d lexora"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  lexora_pgdata:
