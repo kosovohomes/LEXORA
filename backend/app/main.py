@@ -20,6 +20,22 @@ app = FastAPI(
 app.include_router(ingestion_router, prefix=settings.api_v1_prefix)
 
 
+@app.get("/", include_in_schema=False)
+def root() -> dict[str, str]:
+    # Landing info so the bare deployment domain answers with service
+    # pointers instead of FastAPI's default 404 for the root path.
+    # Metadata only, like /health and /v1/countries: stays open for
+    # infrastructure checks.
+    return {
+        "service": settings.app_name,
+        "version": app.version,
+        "status": "ok",
+        "health": "/health",
+        "docs": "/docs",
+        "jurisdictions": "/v1/countries",
+    }
+
+
 @app.get("/health", tags=["system"])
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "lexora-api", "environment": settings.app_env}
