@@ -228,3 +228,11 @@ class ErrorCode(StrEnum):
     SEGMENTATION_FAILED = "SEGMENTATION_FAILED"
     SEGMENTATION_LOW_CONFIDENCE = "SEGMENTATION_LOW_CONFIDENCE"
     INVALID_METADATA = "INVALID_METADATA"
+    STORAGE_READ_FAILED = "STORAGE_READ_FAILED"
+
+    # Authentication / authorization (Milestone 3.1.1). These are HTTP-level
+    # error codes; they live in the same registry so every API error keeps a
+    # stable machine-readable identifier.
+    UNAUTHORIZED = "UNAUTHORIZED"
+    FORBIDDEN = "FORBIDDEN"
+    AUTH_NOT_CONFIGURED = "AUTH_NOT_CONFIGURED"

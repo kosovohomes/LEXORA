@@ -28,6 +28,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -108,7 +109,8 @@ class LegalDocument(Base):
     title_en: Mapped[str | None] = mapped_column(String(1000), nullable=True)
 
     document_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    document_year: Mapped[int | None] = mapped_column(nullable=True)
+    # SmallInteger matches migration 0002 (audit finding L1: model/DDL type alignment).
+    document_year: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     issuing_authority: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Dates are populated ONLY when verified evidence exists (schema decision:

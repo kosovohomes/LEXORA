@@ -5,12 +5,15 @@ from app.config import settings
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.2.0",
+    version="0.2.1",
     description=(
         "LEXORA development API. Legal content endpoints will be added "
         "only after source provenance and validation workflows are implemented. "
-        "The /v1/ingestion endpoints are internal pipeline APIs: uploaded "
-        "content is never presented as legally authoritative."
+        "The /v1/ingestion endpoints are internal pipeline APIs: they require "
+        "authentication via LEXORA_API_KEYS (API keys with admin/operator/"
+        "reviewer roles) and uploaded content is never presented as legally "
+        "authoritative. /health and /v1/countries expose metadata only and "
+        "stay open for infrastructure checks."
     ),
 )
 

@@ -5,9 +5,11 @@ LEXORA is a proposed legal-data and legal-research platform. This repository is 
 ## Current status
 
 - FastAPI backend with health, country metadata, and **internal document-ingestion APIs** (Milestone 3.1)
+- **Milestone 3.1.1 hardening**: fail-closed API-key authentication with admin/operator/reviewer roles on all ingestion endpoints; processing-failure observability fixed (error rows and statuses now persist); error messages sanitized (no filesystem paths); see `docs/audits/MILESTONE-3.1.1-SECURITY-AND-QA-AUDIT.md`
 - PostgreSQL + pgvector development service
 - SQLAlchemy models + Alembic migrations for jurisdictions, sources, legal documents, files, versions, extractions, normalizations, segments, jobs and errors
 - Immutable object storage (local backend), PDF/HTML extraction, Arabic normalization, legal-structure segmentation
+- Jordan source research register (`docs/sources/jordan-source-register.md`) — rights review pending; all connectors disabled
 - Environment-variable configuration, legal-data policies, agent operating instructions
 
 ## Initial objective
@@ -24,13 +26,19 @@ Build a verified Jordanian legal corpus and a multilingual retrieval/API foundat
 ## Start locally
 
 1. Copy `.env.example` to `.env`.
-2. Start PostgreSQL:
+2. **Configure authentication (required):** generate three long random tokens (admin / operator / reviewer) and set `LEXORA_API_KEYS` in `.env` as `key_id:role:token` entries. Without it the ingestion API returns 503 (fail-closed). PowerShell token generator:
+
+   ```powershell
+   -join ((48..57)+(97..122) | Get-Random -Count 40 | % {[char]$_})
+   ```
+
+3. Start PostgreSQL:
 
    ```bash
    docker compose up -d db
    ```
 
-3. Create a virtual environment and install dependencies:
+4. Create a virtual environment and install dependencies:
 
    ```bash
    python -m venv .venv
@@ -42,35 +50,41 @@ Build a verified Jordanian legal corpus and a multilingual retrieval/API foundat
    pip install -r backend/requirements.txt
    ```
 
-4. Apply database migrations (from the repo root):
+5. Apply database migrations (from the repo root):
 
    ```bash
    alembic -c backend/alembic.ini upgrade head
    ```
 
-5. Start the API (run from the repo root so `STORAGE_ROOT` resolves):
+6. Start the API (run from the repo root so `STORAGE_ROOT` resolves):
 
    ```bash
    uvicorn app.main:app --app-dir backend --reload
    ```
 
-6. Open:
+7. Open:
    - API health: http://127.0.0.1:8000/health
    - API docs: http://127.0.0.1:8000/docs
    - Countries: http://127.0.0.1:8000/v1/countries
-   - Ingestion endpoints: `/v1/ingestion/documents` (see `/docs`)
+   - Ingestion endpoints: `/v1/ingestion/documents` (see `/docs`; authentication required)
 
-## Document ingestion (Milestone 3.1)
+## Document ingestion (Milestone 3.1, hardened in 3.1.1)
 
 Internal pipeline for registering legal documents and ingesting their original
 files. No connector is enabled; nothing connects to any website; all content
-must be provided by an operator.
+must be provided by an operator. **All `/v1/ingestion` endpoints require
+authentication** (`Authorization: Bearer <token>` or `X-API-Key`); roles:
+`admin` (everything), `operator` (register + upload + read), `reviewer`
+(read-only). Failed processing attempts are recorded in the database with
+structured error codes; original files remain stored and retrievable even
+when extraction fails.
 
 1. Register a document (metadata + provenance):
 
    ```bash
    curl -X POST http://127.0.0.1:8000/v1/ingestion/documents \
      -H "Content-Type: application/json" \
+     -H "Authorization: Bearer $OPERATOR_TOKEN" \
      -d '{"jurisdiction_id": "<uuid>", "source_id": "<uuid>", "document_type": "law", "title_en": "Test (synthetic)"}'
    ```
 
@@ -85,6 +99,7 @@ must be provided by an operator.
 
    ```bash
    curl -X POST http://127.0.0.1:8000/v1/ingestion/documents/<doc-id>/files \
+     -H "Authorization: Bearer $OPERATOR_TOKEN" \
      -F "file=@document.pdf" \
      -F "source_url=https://example.invalid/document.pdf"
    ```
@@ -115,7 +130,8 @@ pytest backend/
 ruff check backend/
 ```
 
-Tests require PostgreSQL. With Docker Compose running (`docker compose up -d db`)
+Tests require PostgreSQL AND `LEXORA_API_KEYS` to be set (the API fails
+closed otherwise). With Docker Compose running (`docker compose up -d db`)
 set `DATABASE_URL` accordingly; in Docker-less CI containers
 `backend/requirements-dev.txt` provides `pgserver` (embedded PostgreSQL, Linux/macOS).
 
@@ -123,9 +139,25 @@ On Windows PowerShell:
 
 ```powershell
 $env:DATABASE_URL = "postgresql+psycopg://lexora:lexora_dev_only@localhost:5432/lexora"
+$env:LEXORA_API_KEYS = "dev-admin:admin:<token1>,dev-operator:operator:<token2>,dev-reviewer:reviewer:<token3>"
 pytest backend/
 ruff check backend/
 ```
+
+## Security
+
+- Ingestion endpoints: API-key authentication with roles (`admin`,
+  `operator`, `reviewer`); missing/empty `LEXORA_API_KEYS` closes the API
+  (503). Secrets come from the environment only; tokens are never logged or
+  echoed.
+- Error responses never disclose filesystem paths or internal details;
+  full exceptions appear in server logs only.
+- Uploaded documents are untrusted input: parsed only, never executed.
+- Development-stage authentication limitations and pre-production
+  requirements are documented in
+  `docs/audits/MILESTONE-3.1.1-SECURITY-AND-QA-AUDIT.md` (section 7).
+- Source collection requires the rights gate in
+  `docs/sources/jordan-source-register.md`; all connectors disabled.
 
 ## Important
 

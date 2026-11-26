@@ -1,3 +1,4 @@
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +16,15 @@ class Settings(BaseSettings):
     # Relative paths resolve against the process working directory.
     storage_root: str = "data/storage"
     max_upload_size_mb: int = 100
+
+    # --- Authentication (Milestone 3.1.1) ---
+    # Comma-separated "key_id:role:token" entries (env var LEXORA_API_KEYS).
+    # NEVER hardcoded. Empty/missing => the API fails closed (HTTP 503):
+    # no anonymous access is possible when authentication is unconfigured.
+    api_keys_spec: str = Field(
+        default="",
+        validation_alias=AliasChoices("LEXORA_API_KEYS", "API_KEYS_SPEC"),
+    )
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

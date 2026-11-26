@@ -1,4 +1,4 @@
-"""Internal document-ingestion API (Milestone 3.1).
+"""Internal document-ingestion API (Milestone 3.1, hardened in 3.1.1).
 
 Scope boundaries honored here:
 - No public legal-search or AI-answer endpoints exist yet.
@@ -6,8 +6,13 @@ Scope boundaries honored here:
 - Every response carrying content exposes verification_status/pipeline_status;
   content is never presented as legally authoritative (that requires the
   policy verification workflow, which is a later milestone).
+- Every ingestion endpoint requires authentication and a role-appropriate
+  permission (see app/auth/api_keys.py). No anonymous access.
+- Error responses never disclose internal filesystem paths or secrets;
+  full exceptions are logged server-side only.
 """
 
+import logging
 from datetime import datetime
 from uuid import UUID
 
@@ -15,7 +20,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, get_pipeline
+from app.api.deps import get_db, get_pipeline, require_permission
+from app.auth.api_keys import Permission, Principal
 from app.domain.enums import (
     ErrorCode,
     FileRole,
@@ -45,6 +51,8 @@ from app.schemas.ingestion import (
     UploadFileResponse,
 )
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/ingestion", tags=["ingestion"])
 
 
@@ -69,6 +77,7 @@ def register_document(
     payload: RegisterDocumentRequest,
     db: Session = Depends(get_db),
     pipeline: IngestionPipeline = Depends(get_pipeline),
+    principal: Principal = Depends(require_permission(Permission.DOCUMENT_REGISTER)),
 ) -> RegisterDocumentResponse:
     try:
         document = pipeline.register_document(
@@ -103,6 +112,7 @@ async def upload_document_file(
     file_role: str = Form(default=FileRole.ORIGINAL),
     db: Session = Depends(get_db),
     pipeline: IngestionPipeline = Depends(get_pipeline),
+    principal: Principal = Depends(require_permission(Permission.DOCUMENT_UPLOAD)),
 ) -> UploadFileResponse:
     document = db.get(LegalDocument, document_id)
     if document is None:
@@ -131,7 +141,26 @@ async def upload_document_file(
             file_role=FileRole(file_role),
         )
     except IngestionError as exc:
-        # Persisted error rows stay in the session; get_db commits them.
+        # MILESTONE 3.1.1 FIX (audit finding C1): the pipeline deliberately
+        # leaves a consistent, persistable state in the session after a
+        # failure - structured error rows, pipeline_status, DocumentFile and
+        # DocumentExtraction rows. Raising HTTPException alone would let
+        # get_db roll the ENTIRE transaction back (FastAPI >= 0.106 throws
+        # the endpoint exception into the dependency generator), silently
+        # destroying all error observability and orphaning the stored
+        # object. Commit that state explicitly first; the subsequent
+        # rollback in get_db then has nothing left to undo.
+        try:
+            db.commit()
+        except Exception:
+            logger.exception("could not persist processing failure state (document %s)", document_id)
+            raise HTTPException(
+                status_code=500,
+                detail={
+                    "error_code": ErrorCode.STORAGE_WRITE_FAILED,
+                    "message": "processing failed and its failure state could not be persisted",
+                },
+            ) from exc
         raise _ingestion_error_to_http(exc) from exc
 
     normalization_out = None
@@ -159,6 +188,7 @@ def list_documents(
     pipeline_status: PipelineStatus | None = Query(default=None),
     jurisdiction_id: UUID | None = Query(default=None),
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.DOCUMENT_READ)),
 ) -> list[LegalDocumentOut]:
     stmt = select(LegalDocument).order_by(LegalDocument.created_at.desc()).limit(limit).offset(offset)
     if pipeline_status is not None:
@@ -166,12 +196,20 @@ def list_documents(
     if jurisdiction_id is not None:
         stmt = stmt.where(LegalDocument.jurisdiction_id == jurisdiction_id)
     documents = db.execute(stmt).scalars().all()
+    # One grouped query for file counts (fixes the previous N+1 pattern).
+    counts: dict[UUID, int] = {}
+    if documents:
+        counts = dict(
+            db.execute(
+                select(DocumentFile.legal_document_id, func.count())
+                .where(DocumentFile.legal_document_id.in_([d.id for d in documents]))
+                .group_by(DocumentFile.legal_document_id)
+            ).all()
+        )
     items = []
     for d in documents:
         out = LegalDocumentOut.model_validate(d)
-        out.file_count = db.execute(
-            select(func.count()).select_from(DocumentFile).where(DocumentFile.legal_document_id == d.id)
-        ).scalar_one()
+        out.file_count = counts.get(d.id, 0)
         items.append(out)
     return items
 
@@ -184,6 +222,7 @@ def list_documents(
 def get_document_status(
     document_id: UUID,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.DOCUMENT_READ)),
 ) -> DocumentStatusResponse:
     document = db.get(LegalDocument, document_id)
     if document is None:
@@ -221,6 +260,7 @@ def list_document_extractions(
     document_id: UUID,
     include_text: bool = Query(default=False),
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.DOCUMENT_READ)),
 ) -> list[ExtractionOut]:
     document = db.get(LegalDocument, document_id)
     if document is None:
@@ -252,6 +292,7 @@ def get_extraction(
     extraction_id: UUID,
     include_text: bool = Query(default=True),
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.DOCUMENT_READ)),
 ) -> ExtractionOut:
     extraction = db.get(DocumentExtraction, extraction_id)
     if extraction is None:
@@ -273,6 +314,7 @@ def get_extraction(
 def get_extraction_normalizations(
     extraction_id: UUID,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.DOCUMENT_READ)),
 ) -> list[NormalizationDetailOut]:
     extraction = db.get(DocumentExtraction, extraction_id)
     if extraction is None:
@@ -300,6 +342,7 @@ def get_extraction_segments(
     offset: int = Query(default=0, ge=0),
     include_text: bool = Query(default=True),
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require_permission(Permission.DOCUMENT_READ)),
 ) -> list[SegmentOut]:
     extraction = db.get(DocumentExtraction, extraction_id)
     if extraction is None:
@@ -334,6 +377,7 @@ def download_file(
     file_id: UUID,
     db: Session = Depends(get_db),
     pipeline: IngestionPipeline = Depends(get_pipeline),
+    principal: Principal = Depends(require_permission(Permission.DOCUMENT_READ)),
 ) -> Response:
     document_file = db.get(DocumentFile, file_id)
     if document_file is None:
@@ -344,11 +388,19 @@ def download_file(
     try:
         data = pipeline.storage.get_bytes(document_file.storage_key, verify_checksum=True)
     except Exception as exc:
+        # MILESTONE 3.1.1 FIX (audit finding H2): the raw exception text may
+        # contain absolute filesystem paths (e.g. OSError, IsADirectoryError).
+        # Log the full exception server-side only; return a generic message.
+        logger.warning(
+            "stored object retrieval failed (file_id=%s, storage_key=%s): %r",
+            file_id, document_file.storage_key, exc,
+        )
         raise HTTPException(
             status_code=500,
             detail={
-                "error_code": ErrorCode.STORAGE_WRITE_FAILED,
-                "message": f"stored object could not be retrieved/verified: {exc}",
+                "error_code": ErrorCode.STORAGE_READ_FAILED,
+                "message": "stored object could not be retrieved or verified; "
+                "the incident has been logged for operators",
             },
         ) from exc
     return Response(

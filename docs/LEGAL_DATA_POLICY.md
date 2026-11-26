@@ -13,6 +13,20 @@
 - Store original documents separately from OCR output and normalized text.
 - If a source is unavailable, record the failure; do not infer that no updates occurred.
 
+## Processing failure recording (Milestone 3.1.1)
+- Every failed ingestion attempt MUST leave a queryable record: a structured
+  error row (stable `error_code`, stage, message), the updated pipeline
+  status, and — when a file was received before the failure — the immutable
+  file row referencing the stored object.
+- Failure records must survive the request transaction: returning an HTTP
+  error to the caller may never roll back the failure observability state.
+- Error messages visible through the API or stored in the database must not
+  disclose filesystem paths, credentials, or internal implementation detail;
+  full exceptions belong in server-side operator logs only.
+- A crash or restart during processing may leave an unreferenced stored
+  object; such events are documented limitations until a reconciliation
+  sweep exists (roadmap Milestone 2/3.2).
+
 ## Verification states
 - discovered: identified but not yet retrieved/checked
 - retrieved: source file acquired, provenance recorded
@@ -25,6 +39,17 @@
 
 ## Legal status
 Legal status is temporal and jurisdiction-specific. Never infer "in force" from the absence of a repeal notice. Store the evidence and date basis for each status determination.
+
+## Access control and presentation
+- The internal ingestion API requires authentication (fail-closed when
+  authentication is not configured) and role-based authorization; no
+  anonymous access to document registration, upload, processing, or file
+  retrieval is permitted.
+- Automated processing never sets `verification_status` beyond `parsed` and
+  never sets `legal_status`; only a documented human verification workflow
+  may move content toward `published`.
+- Source activation requires the two-person approval workflow documented in
+  `docs/sources/jordan-source-register.md`; unknown rights stay `UNVERIFIED`.
 
 ## AI answer policy
 - Cite source instrument and provision, not just a generic homepage.

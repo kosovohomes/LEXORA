@@ -23,6 +23,7 @@ Critical legal-data rules implemented here:
 """
 
 import hashlib
+import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID
@@ -59,6 +60,8 @@ from app.storage.base import ObjectStorage
 
 # Document flagged for human review when extraction quality is low.
 LOW_CONFIDENCE_REVIEW_THRESHOLD = 0.5
+
+logger = logging.getLogger(__name__)
 
 _MIME_SUFFIX = {
     "application/pdf": ".pdf",
@@ -243,8 +246,11 @@ class IngestionPipeline:
             )
         ).scalar_one_or_none()
         if existing is not None:
+            # MILESTONE 3.1.1 FIX (audit finding L3): the receive job is
+            # marked FAILED (it previously stayed SUCCEEDED although the
+            # reception was rejected).
             self._fail(
-                session, outcome, None, document,
+                session, outcome, job, document,
                 stage=ProcessingStage.RECEPTION, code=ErrorCode.DUPLICATE_FILE,
                 message=(
                     "identical file already registered for this document "
@@ -271,14 +277,28 @@ class IngestionPipeline:
             if stored.sha256_hex != checksum:
                 raise RuntimeError("stored object checksum does not match computed checksum")
         except Exception as exc:
+            # MILESTONE 3.1.1 FIX (audit finding H2): exception text can
+            # contain absolute filesystem paths; messages recorded in the DB
+            # and returned via the API are sanitized to the exception TYPE.
+            # Full detail is logged server-side only.
+            logger.warning(
+                "immutable storage write failed (document=%s, key=%s): %r",
+                document.id, storage_key, exc,
+            )
             self._fail(
                 session, outcome, None, document,
                 stage=ProcessingStage.STORAGE, code=ErrorCode.STORAGE_WRITE_FAILED,
-                message=f"immutable storage write failed: {exc}",
+                message=f"immutable storage write failed ({type(exc).__name__})",
                 detail={"exception_type": type(exc).__name__, "storage_key": storage_key},
             )
+            # Infrastructure failure: mark ERROR for consistency with the
+            # normalization/segmentation failure handling (the error row
+            # carries the detail; a retry after remediation is possible).
+            document.pipeline_status = PipelineStatus.ERROR
             raise IngestionError(
-                ErrorCode.STORAGE_WRITE_FAILED, "immutable storage write failed", status_code=500,
+                ErrorCode.STORAGE_WRITE_FAILED,
+                f"immutable storage write failed ({type(exc).__name__})",
+                status_code=500,
             ) from exc
 
         document_file = DocumentFile(

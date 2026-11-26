@@ -126,6 +126,23 @@ class TestFileReception:
         ).all()
         assert len(errors) == 1
 
+    def test_duplicate_marks_receive_job_failed(self, pipeline, db_session, jurisdiction_and_source):
+        """Milestone 3.1.1 fix (finding L3): the receive job must be FAILED,
+        not SUCCEEDED, when the reception is rejected as duplicate."""
+        from app.models.processing import DocumentProcessingJob
+
+        document = _register(pipeline, db_session, jurisdiction_and_source)
+        data = make_pdf_en_bytes()
+        pipeline.receive_file(db_session, document, data=data)
+        with pytest.raises(IngestionError):
+            pipeline.receive_file(db_session, document, data=data)
+        db_session.flush()
+        jobs = db_session.query(DocumentProcessingJob).filter_by(
+            legal_document_id=document.id, job_type="receive_file"
+        ).all()
+        assert len(jobs) == 2
+        assert {j.status for j in jobs} == {"succeeded", "failed"}
+
     def test_same_file_allowed_across_documents(self, pipeline, db_session, jurisdiction_and_source):
         doc1 = _register(pipeline, db_session, jurisdiction_and_source, title_en="Doc One")
         doc2 = _register(pipeline, db_session, jurisdiction_and_source, title_en="Doc Two")
