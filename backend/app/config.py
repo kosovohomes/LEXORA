@@ -1,4 +1,4 @@
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,6 +8,24 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/v1"
     database_url: str = "postgresql+psycopg://lexora:lexora_dev_only@localhost:5432/lexora"
     default_country: str = "JO"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _upgrade_bare_postgres_scheme(cls, value: object) -> object:
+        """Upgrade bare postgres:// schemes to the SQLAlchemy psycopg 3 dialect.
+
+        Hosted Postgres providers (e.g. the Neon integration on Vercel) inject
+        standard ``postgresql://`` URLs. SQLAlchemy loads the installed psycopg
+        3 driver only through the explicit ``postgresql+psycopg://`` scheme
+        (a bare ``postgresql://`` means psycopg 2, which is not a dependency),
+        so the scheme is rewritten here. URLs that already name a dialect are
+        left untouched.
+        """
+        if isinstance(value, str):
+            for bare in ("postgresql://", "postgres://"):
+                if value.startswith(bare):
+                    return "postgresql+psycopg://" + value[len(bare):]
+        return value
 
     # --- Document ingestion storage (Milestone 3.1) ---
     # "local" is the only implemented backend; the storage interface is
