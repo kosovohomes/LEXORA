@@ -5,8 +5,9 @@
 - [x] FastAPI health endpoint
 - [x] Initial country metadata endpoint
 - [x] Docker PostgreSQL/pgvector service definition
-- [ ] Confirm developer environment and run scaffold locally
-- [ ] Add CI and formatting/linting
+- [x] Backend quality foundation: Ruff + pytest configuration, typed response models (M3.1 work)
+- [ ] Confirm developer environment and run scaffold locally (owner: developer)
+- [ ] Add CI workflow file (tooling is configured; pipeline pending)
 
 ## Milestone 1 — Jordan source registry
 - [ ] Catalogue official Jordanian sources
@@ -14,17 +15,22 @@
 - [ ] Implement one permitted source connector
 - [ ] Add source-check history and failure alerts
 
+Note: the `sources` table now carries the rights gate
+(`terms_review_status`, `is_connection_approved`, both closed by default).
+
 ## Milestone 2 — Document pipeline
-- [ ] Immutable raw storage and checksums
-- [ ] PDF/HTML extraction
-- [ ] Arabic OCR fallback
-- [ ] Metadata extraction and review queue
-- [ ] Article/paragraph segmentation
+- [x] Immutable raw storage and checksums (Milestone 3.1)
+- [x] PDF/HTML extraction (Milestone 3.1)
+- [x] Metadata registration + review queue foundations (pipeline status, errors, needs_review flags)
+- [x] Article/paragraph segmentation (Milestone 3.1, heuristic + review flags)
+- [ ] Arabic OCR fallback (detection + gating implemented; OCR engine itself pending)
+- [ ] Async job execution (Celery) for large documents
 
 ## Milestone 3 — Legal data model
-- [ ] SQL migrations
-- [ ] Instruments, provisions, versions, amendments
-- [ ] Temporal validity and provenance
+- [x] SQL migrations (Milestone 3.1: 0001_base_reference, 0002_document_ingestion; verified reversible)
+- [x] Document/file/version/segment entities with provenance (Milestone 3.1)
+- [ ] Instruments/provisions/amendments per docs/DATABASE_SCHEMA.md (versions groundwork done)
+- [ ] Temporal validity and provenance workflows
 - [ ] Admin correction/audit workflow
 
 ## Milestone 4 — Search and RAG
@@ -35,6 +41,7 @@
 - [ ] Abstention and evaluation test set
 
 ## Milestone 5 — API and portal
+- [x] Internal ingestion endpoints (register, upload, status, extraction, segments, file download)
 - [ ] Search and document endpoints
 - [ ] Ask endpoint
 - [ ] API authentication and rate limits
@@ -42,7 +49,7 @@
 - [ ] Public legal research UI
 
 ## Milestone 6 — Production readiness
-- [ ] Security review
+- [ ] Security review (incl. ingestion endpoint auth before any shared deployment)
 - [ ] Backup/restore tests
 - [ ] Monitoring and incident response
 - [ ] Source coverage audit
